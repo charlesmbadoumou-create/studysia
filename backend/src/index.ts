@@ -8,6 +8,7 @@ import dossiersRoutes from './routes/dossiers';
 import messagesRoutes from './routes/messages';
 import profileRoutes from './routes/profile';
 import adminRoutes from './routes/admin';
+import documentsRoutes from './routes/documents';
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -33,6 +34,7 @@ app.use('/api/dossiers', dossiersRoutes);
 app.use('/api/messages', messagesRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/documents', documentsRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', version: '1.0.0', app: 'Studysia' });

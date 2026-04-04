@@ -1,13 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Send, Edit, User, BookOpen, Award, Briefcase, FileText, MessageSquare, CheckCircle, XCircle, Clock } from 'lucide-react';
+import { ArrowLeft, Send, Edit, User, BookOpen, Award, Briefcase, FileText, MessageSquare, CheckCircle, XCircle, Clock, Upload, Trash2 } from 'lucide-react';
 import PostulantLayout from './PostulantLayout';
 import { StatusBadge } from '../../components/UI/Badge';
 import Modal from '../../components/UI/Modal';
 import api from '../../lib/api';
 import { Dossier } from '../../types';
-import { formatDate, formatDateTime } from '../../lib/utils';
+import { formatDate } from '../../lib/utils';
 import toast from 'react-hot-toast';
+
+const DOC_TYPES = ['Relevé de notes', 'Diplôme', 'Pièce d\'identité', 'Photo d\'identité', 'Lettre de recommandation', 'CV', 'Autre'];
 
 export default function DossierDetailPage() {
   const { id } = useParams();
@@ -16,9 +18,14 @@ export default function DossierDetailPage() {
   const [loading, setLoading] = useState(true);
   const [showSubmit, setShowSubmit] = useState(false);
   const [showMessage, setShowMessage] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
   const [motivation, setMotivation] = useState('');
   const [messageForm, setMessageForm] = useState({ sujet: '', contenu: '' });
   const [submitting, setSubmitting] = useState(false);
+  const [uploadForm, setUploadForm] = useState({ nom: '', type: DOC_TYPES[0] });
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api.get(`/dossiers/${id}`)
@@ -47,15 +54,52 @@ export default function DossierDetailPage() {
     } finally { setSubmitting(false); }
   };
 
+  const handleUpload = async () => {
+    if (!uploadFile || !uploadForm.nom || !uploadForm.type || !dossier) {
+      toast.error('Veuillez remplir tous les champs et sélectionner un fichier'); return;
+    }
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('fichier', uploadFile);
+      formData.append('dossier_id', dossier.id);
+      formData.append('nom', uploadForm.nom);
+      formData.append('type', uploadForm.type);
+      const res = await api.post('/documents/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setDossier(d => d ? { ...d, documents: [...(d.documents || []), res.data] } : d);
+      toast.success('Document uploadé avec succès');
+      setShowUpload(false);
+      setUploadForm({ nom: '', type: DOC_TYPES[0] });
+      setUploadFile(null);
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Erreur lors de l\'upload');
+    } finally { setUploading(false); }
+  };
+
+  const deleteDoc = async (docId: string) => {
+    try {
+      await api.delete(`/documents/${docId}`);
+      setDossier(d => d ? { ...d, documents: (d.documents || []).filter((x: any) => x.id !== docId) } : d);
+      toast.success('Document supprimé');
+    } catch { toast.error('Erreur'); }
+  };
+
   const sendMessage = async () => {
     if (!messageForm.sujet || !messageForm.contenu) { toast.error('Sujet et contenu requis'); return; }
+    if (!dossier) return;
     try {
-      // get etablissement user id - we need to send to etablissement
-      // We'll use a simple approach: send to the formation's etablissement
-      toast.success('Message envoyé !');
+      await api.post('/messages', {
+        destinataire_id: (dossier as any).etablissement_user_id,
+        sujet: messageForm.sujet,
+        contenu: messageForm.contenu,
+        dossier_id: dossier.id,
+      });
+      toast.success('Message envoyé à l\'établissement !');
       setShowMessage(false);
       setMessageForm({ sujet: '', contenu: '' });
-    } catch { toast.error('Erreur'); }
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Erreur lors de l\'envoi');
+    }
   };
 
   if (loading) return <PostulantLayout><div className="animate-pulse space-y-4"><div className="h-8 bg-gray-200 rounded w-1/2" /><div className="h-64 bg-gray-200 rounded" /></div></PostulantLayout>;
@@ -173,6 +217,45 @@ export default function DossierDetailPage() {
                 </div>
               )}
             </div>
+
+            {/* Documents */}
+            <div className="card">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-semibold text-gray-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-primary-600" /> Pièces justificatives
+                </h2>
+                {canEdit && (
+                  <button onClick={() => setShowUpload(true)} className="text-sm text-primary-600 hover:underline flex items-center gap-1">
+                    <Upload className="w-3.5 h-3.5" /> Ajouter
+                  </button>
+                )}
+              </div>
+              {dossier.documents && dossier.documents.length > 0 ? (
+                <div className="space-y-2">
+                  {(dossier.documents as any[]).map((doc: any) => (
+                    <div key={doc.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+                      <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4 text-blue-600" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-gray-800 truncate">{doc.nom}</p>
+                        <p className="text-xs text-gray-400">{doc.type} · {doc.taille ? `${Math.round(doc.taille / 1024)} Ko` : ''}</p>
+                      </div>
+                      {canEdit && (
+                        <button onClick={() => deleteDoc(doc.id)} className="p-1 hover:bg-red-100 rounded text-gray-400 hover:text-red-500 transition-colors">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-4">
+                  <p className="text-sm text-gray-500 mb-2">Aucune pièce justificative</p>
+                  {canEdit && <button onClick={() => setShowUpload(true)} className="text-sm text-primary-600 hover:underline">+ Ajouter un document</button>}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Sidebar */}
@@ -226,6 +309,36 @@ export default function DossierDetailPage() {
           <div className="flex gap-3">
             <button onClick={() => setShowMessage(false)} className="btn-secondary flex-1">Annuler</button>
             <button onClick={sendMessage} className="btn-primary flex-1">Envoyer</button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Upload modal */}
+      <Modal open={showUpload} onClose={() => setShowUpload(false)} title="Ajouter une pièce justificative" size="sm">
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Type de document *</label>
+            <select value={uploadForm.type} onChange={e => setUploadForm(f => ({ ...f, type: e.target.value }))} className="input-field">
+              {DOC_TYPES.map(t => <option key={t}>{t}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Nom du document *</label>
+            <input type="text" value={uploadForm.nom} onChange={e => setUploadForm(f => ({ ...f, nom: e.target.value }))}
+              className="input-field" placeholder="Ex: Relevé de notes Terminale" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Fichier * (PDF, JPG, PNG — max 5 Mo)</label>
+            <input ref={fileRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+              onChange={e => setUploadFile(e.target.files?.[0] || null)}
+              className="w-full text-sm text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100" />
+            {uploadFile && <p className="text-xs text-gray-400 mt-1">{uploadFile.name} ({Math.round(uploadFile.size / 1024)} Ko)</p>}
+          </div>
+          <div className="flex gap-3">
+            <button onClick={() => setShowUpload(false)} className="btn-secondary flex-1">Annuler</button>
+            <button onClick={handleUpload} disabled={uploading} className="btn-primary flex-1 flex items-center justify-center gap-2">
+              {uploading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><Upload className="w-4 h-4" /> Uploader</>}
+            </button>
           </div>
         </div>
       </Modal>

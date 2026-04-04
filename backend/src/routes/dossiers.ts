@@ -73,6 +73,7 @@ router.get('/:id', requireAuth, (req: Request, res: Response) => {
     SELECT d.*, f.intitule as formation_intitule, f.niveau as formation_niveau, f.domaine as formation_domaine,
            f.description as formation_description, f.conditions as formation_conditions,
            e.nom as etablissement_nom, e.ville as etablissement_ville, e.id as etablissement_id,
+           e.user_id as etablissement_user_id,
            u.nom as postulant_nom, u.prenom as postulant_prenom, u.email as postulant_email,
            u.telephone as postulant_telephone, u.date_naissance, u.nationalite
     FROM dossiers d
